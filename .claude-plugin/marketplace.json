@@ -1,0 +1,12 @@
+{
+  "name": "nakodax",
+  "owner": { "name": "NakodaX" },
+  "plugins": [
+    {
+      "name": "nakodax-governor",
+      "source": "./plugins/nakodax-governor",
+      "description": "Records each prompt you type, and Claude's reply, with Governor in monitor mode. It never blocks or delays a prompt.",
+      "version": "0.1.1"
+    }
+  ]
+}

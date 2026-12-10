@@ -1,0 +1,23 @@
+{
+  "name": "nakodax-governor",
+  "displayName": "NakodaX Governor",
+  "version": "0.1.1",
+  "description": "Records each prompt you type, and Claude's reply, with Governor in monitor mode. It never blocks or delays a prompt.",
+  "author": { "name": "NakodaX" },
+  "license": "MIT",
+  "userConfig": {
+    "api_key": {
+      "type": "string",
+      "title": "Governor API key",
+      "description": "The API key of the Governor app that records these prompts",
+      "sensitive": true,
+      "required": true
+    },
+    "base_url": {
+      "type": "string",
+      "title": "Governor address",
+      "description": "Leave as is for the hosted Governor. Must be https://, or http://localhost for a local one",
+      "default": "https://api.governorai.studio"
+    }
+  }
+}
