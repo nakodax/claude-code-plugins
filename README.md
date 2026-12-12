@@ -2,7 +2,7 @@
 
 ## NakodaX Governor
 
-Records each prompt typed in Claude Code, and Claude's reply, in Governor's audit logs, in monitor mode. It never blocks or delays a prompt. Prompts and replies are sent to the Governor app whose key is entered, so let the developers using it know.
+Records each prompt typed in Claude Code in Governor's audit logs, and scans each tool call's input and result, and Claude's reply, for personal data and secrets. Monitor mode: it never blocks or delays anything. Prompts, tool data (file contents, command output, database results) and replies are sent to the Governor app whose key is entered, so let the developers using it know.
 
 Needs Node 18 or later.
 

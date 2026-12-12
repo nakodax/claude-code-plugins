@@ -466,17 +466,16 @@ function retryable(e) {
   return typeof status !== "number" || status >= 500 || [401, 403, 429].includes(status);
 }
 var PROMPT_CONTEXT = { to: "vendor", via: "chat" };
-var REPLY_CONTEXT = { to: "internal", via: "chat" };
 async function record(client, dir, msg, timeoutMs = CALL_TIMEOUT_MS) {
   const text = normalise(msg.text);
   if (!text) return { ok: false, error: "empty", retry: false };
-  const ids = `session=${msg.sessionId} message=${msg.messageId ?? "-"}${msg.reply ? " kind=reply" : ""}`;
-  const firstInSession = !msg.reply && !hasLedger(dir, msg.sessionId);
+  const ids = `session=${msg.sessionId} message=${msg.messageId ?? "-"}`;
+  const firstInSession = !hasLedger(dir, msg.sessionId);
   let response;
   try {
     response = await client.evaluate.query(text, {
-      context: msg.reply ? { source: msg.source, session_id: msg.sessionId, kind: "reply" } : { source: msg.source, session_id: msg.sessionId, message_id: msg.messageId },
-      contextFacts: { ...msg.reply ? REPLY_CONTEXT : PROMPT_CONTEXT },
+      context: { source: msg.source, session_id: msg.sessionId, message_id: msg.messageId },
+      contextFacts: { ...PROMPT_CONTEXT },
       requestId: msg.messageId?.slice(0, 50),
       timeoutMs
     });
