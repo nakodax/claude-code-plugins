@@ -216,9 +216,15 @@ var EvaluateAPI = class {
       this.pending -= 1;
     });
   }
-  /** Fast personal-data and secret scan, no policy evaluation. Throws EvaluationBlockedError on an enforced BLOCK. */
-  async scan(input) {
-    const response = await this.send(SCAN_PATH, { input });
+  /**
+   * Fast personal-data and secret scan, no policy evaluation; recorded in the audit as a scan. `context`: labels kept
+   * with the record (for an agent: session, step kind, tool name). Throws EvaluationBlockedError on an enforced BLOCK.
+   */
+  async scan(input, options = {}) {
+    const body = { input };
+    if (options.context)
+      body.context = options.context;
+    const response = await this.send(SCAN_PATH, body, options.timeoutMs);
     if ((response.enforced_decision || response.decision) === "BLOCK")
       throw new EvaluationBlockedError(response);
     return response;

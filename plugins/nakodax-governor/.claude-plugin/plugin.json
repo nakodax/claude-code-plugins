@@ -1,7 +1,7 @@
 {
   "name": "nakodax-governor",
   "displayName": "NakodaX Governor",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Records each prompt you type with Governor, and scans each tool call's input and result and Claude's reply for personal data and secrets. Monitor mode: it never blocks or delays anything.",
   "author": { "name": "NakodaX" },
   "license": "MIT",
