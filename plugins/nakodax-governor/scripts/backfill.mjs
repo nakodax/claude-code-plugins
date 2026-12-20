@@ -419,9 +419,7 @@ var SAFE_SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/;
 var LOCAL_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1"]);
 function settings(env) {
   const value = (name) => env[name]?.trim() || void 0;
-  const plugin = value("CLAUDE_PLUGIN_OPTION_API_KEY");
-  if (plugin) return { apiKey: plugin, baseUrl: value("CLAUDE_PLUGIN_OPTION_BASE_URL") };
-  return { apiKey: value("GOVERNOR_API_KEY"), baseUrl: value("GOVERNOR_API_URL") };
+  return { apiKey: value("CLAUDE_PLUGIN_OPTION_API_KEY"), baseUrl: value("CLAUDE_PLUGIN_OPTION_BASE_URL") };
 }
 function safeBaseUrl(url) {
   try {

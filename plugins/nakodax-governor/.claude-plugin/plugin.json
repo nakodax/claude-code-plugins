@@ -1,7 +1,7 @@
 {
   "name": "nakodax-governor",
   "displayName": "NakodaX Governor",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Keeps Claude Code work within your organization's rules. Governor checks each prompt against the regulations and policies your organization sets, scans tool calls and Claude's replies for personal data and secrets, and keeps a record of every check as evidence. Monitor mode: nothing is blocked or delayed. Also adds two Governor tools (check a message, scan text) that sign in with your Governor account.",
   "author": { "name": "NakodaX" },
   "privacyPolicyUrl": "https://governorai.studio/privacy",
