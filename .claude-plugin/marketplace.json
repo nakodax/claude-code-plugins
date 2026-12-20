@@ -1,14 +1,35 @@
 {
   "name": "nakodax",
+  "description": "Governor plugins for Claude Code: compliance checks and audit records for AI work.",
   "owner": {
-    "name": "NakodaX"
+    "name": "GovernorAI.studio",
+    "email": "support@governorai.studio",
+    "url": "https://governorai.studio"
   },
   "plugins": [
     {
       "name": "nakodax-governor",
+      "displayName": "Governor",
       "source": "./plugins/nakodax-governor",
-      "description": "Keeps Claude Code work within your organization's rules. Governor checks each prompt against the regulations and policies your organization sets, scans tool calls and Claude's replies for personal data and secrets, and keeps a record of every check as evidence. Monitor mode: nothing is blocked or delayed. The first session opens the Governor sign-in to choose the app. Also adds two Governor tools (check a message, scan text) that sign in with your Governor account.",
-      "version": "0.4.0"
+      "description": "Checks Claude Code prompts against your organization's rules, scans tool calls and replies for personal data and secrets, and keeps a record as evidence. Never blocks or delays your work.",
+      "version": "0.4.1",
+      "author": {
+        "name": "GovernorAI.studio",
+        "email": "support@governorai.studio",
+        "url": "https://governorai.studio"
+      },
+      "homepage": "https://governorai.studio",
+      "repository": "https://github.com/nakodax/claude-code-plugins",
+      "license": "MIT",
+      "keywords": [
+        "compliance",
+        "governance",
+        "security",
+        "audit",
+        "pii",
+        "secrets"
+      ],
+      "category": "security"
     }
   ]
 }

@@ -1,4 +1,4 @@
-# NakodaX Governor for Claude Code
+# Governor for Claude Code
 
 Keeps Claude Code work within your organization's rules. Governor checks each prompt against the regulations and policies your organization sets, scans tool calls and Claude's replies for personal data and secrets, and keeps a record of every check as evidence. Monitor mode: nothing is blocked or delayed.
 

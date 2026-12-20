@@ -505,7 +505,7 @@ function asText(value) {
   const text = typeof value === "string" ? value : JSON.stringify(value);
   return (text ?? "").trim();
 }
-var OWN_TOOLS = "mcp__plugin_nakodax-governor_governor__";
+var OWN_TOOLS = "mcp__plugin_nakodax-governor_Governor__";
 var SAFE_NAME = /^[A-Za-z0-9_.:-]{1,100}$/;
 async function main(stdinText, env, fetchImpl) {
   const dir = stateDir(env, SOURCE);

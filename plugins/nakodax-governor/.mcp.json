@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "governor": {
+    "Governor": {
       "type": "http",
       "url": "https://api.governorai.studio/mcp"
     }
