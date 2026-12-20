@@ -2,7 +2,7 @@
 
 ## NakodaX Governor
 
-Records each prompt typed in Claude Code in Governor's audit logs, and scans each tool call's input and result, and Claude's reply, for personal data and secrets. Monitor mode: it never blocks or delays anything. Prompts, tool data (file contents, command output, database results) and replies are sent to the Governor app whose key is entered, so let the developers using it know.
+Records each prompt typed in Claude Code in Governor's audit logs, and scans each tool call's input and result, and Claude's reply, for personal data and secrets. Monitor mode: it never blocks or delays anything. Prompts, tool data (file contents, command output, database results) and replies are sent to the Governor app chosen at sign-in, so let the developers using it know.
 
 Needs Node 18 or later.
 
@@ -15,11 +15,15 @@ In Claude Code:
 /plugin install nakodax-governor@nakodax
 ```
 
-Claude Code asks for the Governor API key. Use the key of an app created with the **Claude Code developer** profile.
+Then start a Claude Code session. The first time, the browser opens the Governor sign-in page: sign in, choose the app that keeps the records (a new **Claude Code agent** is recommended) and click **Allow**. Recording starts with the next prompt.
+
+### Update from an earlier version
+
+Run `/plugin marketplace update nakodax`, then restart Claude Code. Since 0.4.0 an API key entered earlier is no longer used: sign in once when the browser opens.
 
 ### Install for a whole team
 
-Add this to the project's `.claude/settings.json` (or to managed settings). Every developer who opens the project gets the plugin, and Claude Code asks each one for the key.
+Add this to the project's `.claude/settings.json` (or to managed settings). Every developer who opens the project gets the plugin and signs in once.
 
 ```json
 {

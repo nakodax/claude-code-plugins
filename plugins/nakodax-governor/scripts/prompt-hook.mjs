@@ -416,28 +416,30 @@ var CALL_TIMEOUT_MS = 6e4;
 var LOG_MAX_BYTES = 1e6;
 var LOCK_STALE_MS = 10 * 6e4;
 var SAFE_SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/;
-var LOCAL_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1"]);
-function settings(env) {
-  const value = (name) => env[name]?.trim() || void 0;
-  return { apiKey: value("CLAUDE_PLUGIN_OPTION_API_KEY"), baseUrl: value("CLAUDE_PLUGIN_OPTION_BASE_URL") };
+var BASE_URL = "https://api.governorai.studio";
+var CREDENTIALS_FILE = "credentials.json";
+function settings(dir) {
+  const saved = readJson(dir, CREDENTIALS_FILE) ?? {};
+  const at = typeof saved.connected_at === "string" ? Date.parse(saved.connected_at) : NaN;
+  return {
+    apiKey: typeof saved.api_key === "string" && saved.api_key ? saved.api_key : void 0,
+    connectedAt: Number.isNaN(at) ? Infinity : at
+  };
 }
-function safeBaseUrl(url) {
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" || u.protocol === "http:" && LOCAL_HOSTS.has(u.hostname);
-  } catch {
-    return false;
-  }
+function forgetKey(dir, refused) {
+  if (settings(dir).apiKey !== refused) return;
+  fs.rmSync(path.join(dir, CREDENTIALS_FILE), { force: true });
+  log(dir, "Governor refused the key: signed out; the next session start opens the sign-in");
 }
-function makeClient(env, dir, fetchImpl) {
-  const { apiKey, baseUrl } = settings(env);
+function makeClient(dir, fetchImpl) {
+  const { apiKey } = settings(dir);
   if (!apiKey) return void 0;
-  if (baseUrl !== void 0 && !safeBaseUrl(baseUrl)) {
-    log(dir, "base_url refused: it must be https://, or http://localhost or http://127.0.0.1");
-    return void 0;
-  }
-  const noRedirect = ((input, init) => (fetchImpl ?? globalThis.fetch)(input, { ...init, redirect: "error" }));
-  return new GovernorClient({ apiKey, baseUrl, fetch: noRedirect });
+  const guarded = (async (input, init) => {
+    const res = await (fetchImpl ?? globalThis.fetch)(input, { ...init, redirect: "error" });
+    if (res.status === 401) forgetKey(dir, apiKey);
+    return res;
+  });
+  return new GovernorClient({ apiKey, baseUrl: BASE_URL, fetch: guarded });
 }
 function stateDir(env, source) {
   const dir = env.GOVERNOR_STATE_DIR || path.join(os.homedir(), ".governor", source);
@@ -535,13 +537,14 @@ function writeJson(dir, name, value) {
   }
 }
 async function runHook(source, name, main2) {
+  const env = { ...process.env, GOVERNOR_STATE_DIR: void 0 };
   try {
     const chunks = [];
     for await (const chunk of process.stdin) chunks.push(chunk);
-    await main2(Buffer.concat(chunks).toString("utf8"), process.env);
+    await main2(Buffer.concat(chunks).toString("utf8"), env);
   } catch (e) {
     try {
-      log(stateDir(process.env, source), `${name} failed: ${errorClass(e)}`);
+      log(stateDir(env, source), `${name} failed: ${errorClass(e)}`);
     } catch {
     }
   } finally {
@@ -601,7 +604,7 @@ async function main(stdinText, env, fetchImpl) {
       log(dir, `prompt hook: project folder not remembered (${errorClass(e)})`);
     }
   }
-  const client = makeClient(env, dir, fetchImpl);
+  const client = makeClient(dir, fetchImpl);
   if (!client) return;
   if (typeof sessionId !== "string" || typeof prompt !== "string") {
     log(dir, "prompt hook: input has no session_id or prompt");

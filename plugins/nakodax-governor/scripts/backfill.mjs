@@ -317,7 +317,7 @@ var EvaluateAPI = class {
     return session;
   }
   /** POST a JSON body (or a form), or GET, and return the parsed answer; 4xx/5xx and network failures become the SDK's errors. */
-  async send(path4, body, timeoutMs, method = "POST") {
+  async send(path5, body, timeoutMs, method = "POST") {
     const isForm = typeof FormData !== "undefined" && body instanceof FormData;
     const headers = { "X-API-Key": this.cfg.apiKey };
     if (!isForm && method === "POST")
@@ -326,7 +326,7 @@ var EvaluateAPI = class {
     const timer = setTimeout(() => ctl.abort(), timeoutMs ?? this.cfg.timeoutMs);
     let res;
     try {
-      res = await this.cfg.fetch(this.cfg.baseUrl + path4, {
+      res = await this.cfg.fetch(this.cfg.baseUrl + path5, {
         method,
         headers,
         body: method === "GET" ? void 0 : isForm ? body : JSON.stringify(body),
@@ -340,23 +340,23 @@ var EvaluateAPI = class {
       clearTimeout(timer);
     }
     const text = await res.text();
-    let json;
+    let json2;
     try {
-      json = text ? JSON.parse(text) : void 0;
+      json2 = text ? JSON.parse(text) : void 0;
     } catch {
-      json = void 0;
+      json2 = void 0;
     }
     if (!res.ok) {
-      const detail = detailOf(json) ?? res.statusText;
+      const detail = detailOf(json2) ?? res.statusText;
       if (res.status === 401 || res.status === 403)
         throw new GovernorAuthError(detail, res.status);
       if (res.status === 429)
         throw new GovernorRateLimitError(detail);
       if (res.status === 400 || res.status === 422)
         throw new GovernorValidationError(detail, res.status);
-      throw new GovernorAPIError(`Governor API error ${res.status}`, res.status, json, text);
+      throw new GovernorAPIError(`Governor API error ${res.status}`, res.status, json2, text);
     }
-    return json;
+    return json2;
   }
 };
 var Session = class {
@@ -416,28 +416,30 @@ var CALL_TIMEOUT_MS = 6e4;
 var LOG_MAX_BYTES = 1e6;
 var LOCK_STALE_MS = 10 * 6e4;
 var SAFE_SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/;
-var LOCAL_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1"]);
-function settings(env) {
-  const value = (name) => env[name]?.trim() || void 0;
-  return { apiKey: value("CLAUDE_PLUGIN_OPTION_API_KEY"), baseUrl: value("CLAUDE_PLUGIN_OPTION_BASE_URL") };
+var BASE_URL = "https://api.governorai.studio";
+var CREDENTIALS_FILE = "credentials.json";
+function settings(dir) {
+  const saved = readJson(dir, CREDENTIALS_FILE) ?? {};
+  const at = typeof saved.connected_at === "string" ? Date.parse(saved.connected_at) : NaN;
+  return {
+    apiKey: typeof saved.api_key === "string" && saved.api_key ? saved.api_key : void 0,
+    connectedAt: Number.isNaN(at) ? Infinity : at
+  };
 }
-function safeBaseUrl(url) {
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" || u.protocol === "http:" && LOCAL_HOSTS.has(u.hostname);
-  } catch {
-    return false;
-  }
+function forgetKey(dir, refused) {
+  if (settings(dir).apiKey !== refused) return;
+  fs.rmSync(path.join(dir, CREDENTIALS_FILE), { force: true });
+  log(dir, "Governor refused the key: signed out; the next session start opens the sign-in");
 }
-function makeClient(env, dir, fetchImpl) {
-  const { apiKey, baseUrl } = settings(env);
+function makeClient(dir, fetchImpl) {
+  const { apiKey } = settings(dir);
   if (!apiKey) return void 0;
-  if (baseUrl !== void 0 && !safeBaseUrl(baseUrl)) {
-    log(dir, "base_url refused: it must be https://, or http://localhost or http://127.0.0.1");
-    return void 0;
-  }
-  const noRedirect = ((input, init) => (fetchImpl ?? globalThis.fetch)(input, { ...init, redirect: "error" }));
-  return new GovernorClient({ apiKey, baseUrl, fetch: noRedirect });
+  const guarded = (async (input, init) => {
+    const res = await (fetchImpl ?? globalThis.fetch)(input, { ...init, redirect: "error" });
+    if (res.status === 401) forgetKey(dir, apiKey);
+    return res;
+  });
+  return new GovernorClient({ apiKey, baseUrl: BASE_URL, fetch: guarded });
 }
 function stateDir(env, source) {
   const dir = env.GOVERNOR_STATE_DIR || path.join(os.homedir(), ".governor", source);
@@ -592,13 +594,14 @@ function writeJson(dir, name, value) {
   }
 }
 async function runHook(source, name, main2) {
+  const env = { ...process.env, GOVERNOR_STATE_DIR: void 0 };
   try {
     const chunks = [];
     for await (const chunk of process.stdin) chunks.push(chunk);
-    await main2(Buffer.concat(chunks).toString("utf8"), process.env);
+    await main2(Buffer.concat(chunks).toString("utf8"), env);
   } catch (e) {
     try {
-      log(stateDir(process.env, source), `${name} failed: ${errorClass(e)}`);
+      log(stateDir(env, source), `${name} failed: ${errorClass(e)}`);
     } catch {
     }
   } finally {
@@ -607,18 +610,156 @@ async function runHook(source, name, main2) {
 }
 
 // src/backfill.ts
+import fs3 from "node:fs";
+import path4 from "node:path";
+
+// src/connect.ts
+import { spawn } from "node:child_process";
+import { createHash as createHash2, randomBytes } from "node:crypto";
 import fs2 from "node:fs";
-import path3 from "node:path";
+import http from "node:http";
+import path2 from "node:path";
+var CLIENT_NAME = "Claude Code";
+var RECORD_SCOPE = "governor:record";
+var SIGN_IN_TIMEOUT_MS = 5 * 6e4;
+var b64url = (b) => b.toString("base64url");
+function defaultOpen(url) {
+  const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
+  try {
+    spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => void 0).unref();
+  } catch {
+  }
+}
+function listen(state, timeoutMs) {
+  return new Promise((ready, fail) => {
+    let settle, reject;
+    const code = new Promise((res, rej) => {
+      settle = res;
+      reject = rej;
+    });
+    const server = http.createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (url.pathname !== "/callback") {
+        res.writeHead(404).end();
+        return;
+      }
+      const page = (text) => res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<!doctype html><title>Governor</title><p style="font:16px system-ui;margin:40px">${text}</p>`);
+      if (url.searchParams.get("state") !== state) {
+        page("This sign-in is not the one Claude Code started.");
+        return;
+      }
+      const error = url.searchParams.get("error");
+      if (error) {
+        page("Not connected. You can close this tab.");
+        reject(new Error(error === "access_denied" ? "cancelled" : error));
+        return;
+      }
+      page("Connected. You can close this tab and go back to Claude Code.");
+      settle(url.searchParams.get("code") ?? "");
+    });
+    const timer = setTimeout(() => reject(new Error("timed out")), timeoutMs);
+    const close = () => {
+      clearTimeout(timer);
+      server.close();
+    };
+    server.on("error", fail);
+    server.listen(0, "127.0.0.1", () => ready({ port: server.address().port, code, close }));
+  });
+}
+async function json(res, what) {
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`${what} refused: ${String(body.error_description ?? body.error ?? res.status)}`);
+  return body;
+}
+async function connect(env, deps = {}) {
+  const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+  const print = deps.print ?? ((line) => console.log(line));
+  const base = deps.baseUrl ?? BASE_URL;
+  const dir = stateDir(env, "claude-code");
+  const state = b64url(randomBytes(16));
+  const verifier = b64url(randomBytes(48));
+  const challenge = b64url(createHash2("sha256").update(verifier).digest());
+  const server = await listen(state, deps.timeoutMs ?? SIGN_IN_TIMEOUT_MS);
+  const redirectUri = `http://127.0.0.1:${server.port}/callback`;
+  try {
+    const meta = await json(await fetchImpl(`${base}/.well-known/oauth-authorization-server`, { redirect: "error" }), "Governor");
+    const client = await json(await fetchImpl(String(meta.registration_endpoint), {
+      method: "POST",
+      redirect: "error",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_name: CLIENT_NAME, redirect_uris: ["http://127.0.0.1/callback"] })
+    }), "Registration");
+    const authorize = new URL(String(meta.authorization_endpoint));
+    for (const [k, v] of Object.entries({
+      response_type: "code",
+      client_id: String(client.client_id),
+      redirect_uri: redirectUri,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      scope: RECORD_SCOPE,
+      state
+    })) authorize.searchParams.set(k, v);
+    print(`Opening the browser to sign in to Governor. If it does not open, go to:
+${authorize}`);
+    (deps.openBrowser ?? defaultOpen)(authorize.toString());
+    const code = await server.code;
+    const issued = await json(await fetchImpl(String(meta.token_endpoint), {
+      method: "POST",
+      redirect: "error",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        code_verifier: verifier,
+        client_id: String(client.client_id),
+        redirect_uri: redirectUri
+      })
+    }), "Sign-in");
+    if (typeof issued.api_key !== "string") throw new Error("Governor did not return a key");
+    const file = path2.join(dir, CREDENTIALS_FILE);
+    fs2.writeFileSync(file, JSON.stringify({
+      api_key: issued.api_key,
+      app_id: issued.app_id,
+      app_name: issued.app_name,
+      connected_at: (/* @__PURE__ */ new Date()).toISOString()
+    }, null, 2), { mode: 384 });
+    fs2.chmodSync(file, 384);
+    log(dir, `connected: app ${String(issued.app_id)}`);
+    print(`Connected to Governor. Prompts, tool calls and replies are now recorded in "${String(issued.app_name)}".`);
+    return 0;
+  } catch (e) {
+    const why = e instanceof Error ? e.message : errorClass(e);
+    log(dir, `connect failed: ${errorClass(e)}`);
+    print(`Not connected: ${why}.`);
+    return 1;
+  } finally {
+    server.close();
+  }
+}
+var SIGN_IN_GAP_MS = SIGN_IN_TIMEOUT_MS + 6e4;
+async function signInOnce(env, dir, deps = {}) {
+  const mark = path2.join(dir, "signin.started");
+  try {
+    if (Date.now() - fs2.statSync(mark).mtimeMs < SIGN_IN_GAP_MS) return;
+  } catch {
+  }
+  fs2.writeFileSync(mark, "", { mode: 384 });
+  try {
+    await connect(env, { print: () => void 0, ...deps });
+  } finally {
+    fs2.rmSync(mark, { force: true });
+  }
+}
 
 // src/transcript.ts
 import os2 from "node:os";
-import path2 from "node:path";
+import path3 from "node:path";
 var SOURCE = "claude-code";
 function projectsRoot(env) {
-  return path2.join(env.CLAUDE_CONFIG_DIR || path2.join(os2.homedir(), ".claude"), "projects");
+  return path3.join(env.CLAUDE_CONFIG_DIR || path3.join(os2.homedir(), ".claude"), "projects");
 }
 function isProjectFolder(root, folder) {
-  return typeof folder === "string" && path2.isAbsolute(folder) && path2.dirname(path2.resolve(folder)) === path2.resolve(root);
+  return typeof folder === "string" && path3.isAbsolute(folder) && path3.dirname(path3.resolve(folder)) === path3.resolve(root);
 }
 function readProjects(dir) {
   const value = readJson(dir, "projects.json");
@@ -689,7 +830,8 @@ var RETENTION_MS = 30 * 24 * 60 * 6e4;
 var RECENT_MS = 5 * 6e4;
 var BUDGET_MS = 5 * 6e4;
 var FIRST_SEEN_MARGIN_MS = 6e4;
-async function main(stdinText, env, fetchImpl) {
+var KEY_CHECK_TIMEOUT_MS = 1e4;
+async function main(stdinText, env, fetchImpl, signIn = signInOnce) {
   const dir = stateDir(env, SOURCE);
   let currentSession;
   try {
@@ -698,11 +840,13 @@ async function main(stdinText, env, fetchImpl) {
     log(dir, "backfill: input is not JSON");
     return;
   }
-  if (!settings(env).apiKey) {
+  await makeClient(dir, fetchImpl)?.evaluate.checkContext({ timeoutMs: KEY_CHECK_TIMEOUT_MS }).catch(() => void 0);
+  if (!settings(dir).apiKey) await signIn(env, dir);
+  if (!settings(dir).apiKey) {
     log(dir, "backfill: no api key configured");
     return;
   }
-  const client = makeClient(env, dir, fetchImpl);
+  const client = makeClient(dir, fetchImpl);
   if (!client || !acquireLock(dir)) return;
   try {
     await backfill(client, dir, env, currentSession);
@@ -715,6 +859,7 @@ async function backfill(client, dir, env, currentSession) {
   const started = Date.now();
   const root = projectsRoot(env);
   const projects = Object.entries(readProjects(dir)).filter(([folder]) => isProjectFolder(root, folder));
+  const { connectedAt } = settings(dir);
   const previous = readJson(dir, "scanned.json");
   const scanned = Object.fromEntries(Object.entries(
     previous && typeof previous === "object" && !Array.isArray(previous) ? previous : {}
@@ -722,14 +867,14 @@ async function backfill(client, dir, env, currentSession) {
   for (const [folder, firstSeen] of projects) {
     for (const file of transcripts(dir, folder)) {
       if (Date.now() - started >= BUDGET_MS) break;
-      const sessionId = path3.basename(file, ".jsonl");
+      const sessionId = path4.basename(file, ".jsonl");
       let outcome;
       let mtime = 0;
       try {
-        mtime = fs2.statSync(file).mtimeMs;
+        mtime = fs3.statSync(file).mtimeMs;
         if (started - mtime >= RETENTION_MS || (scanned[file] ?? -1) >= mtime) continue;
         if (sessionId === currentSession || started - mtime < RECENT_MS) continue;
-        outcome = await sendFile(client, dir, file, sessionId, firstSeen - FIRST_SEEN_MARGIN_MS, started);
+        outcome = await sendFile(client, dir, file, sessionId, Math.max(firstSeen - FIRST_SEEN_MARGIN_MS, connectedAt), started);
       } catch (e) {
         log(dir, `session=${sessionId} backfill file failed: ${errorClass(e)}`);
         outcome = "skip";
@@ -745,7 +890,7 @@ async function backfill(client, dir, env, currentSession) {
 }
 function transcripts(dir, folder) {
   try {
-    return fs2.readdirSync(folder).filter((n) => n.endsWith(".jsonl")).map((n) => path3.join(folder, n));
+    return fs3.readdirSync(folder).filter((n) => n.endsWith(".jsonl")).map((n) => path4.join(folder, n));
   } catch (e) {
     log(dir, `backfill: project folder unreadable (${errorClass(e)})`);
     return [];
@@ -753,7 +898,7 @@ function transcripts(dir, folder) {
 }
 async function sendFile(client, dir, file, sessionId, since, started) {
   const sent = sentCounts(dir, sessionId);
-  const { prompts, skipped } = typedPrompts(fs2.readFileSync(file, "utf8"));
+  const { prompts, skipped } = typedPrompts(fs3.readFileSync(file, "utf8"));
   if (skipped) log(dir, `session=${sessionId} backfill skipped ${skipped} transcript lines of unknown shape`);
   for (const prompt of surplus(prompts.filter((p) => p.time >= since), sent)) {
     if (Date.now() - started >= BUDGET_MS) return "stop";

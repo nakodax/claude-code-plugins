@@ -1,24 +1,11 @@
 {
   "name": "nakodax-governor",
   "displayName": "NakodaX Governor",
-  "version": "0.3.1",
-  "description": "Keeps Claude Code work within your organization's rules. Governor checks each prompt against the regulations and policies your organization sets, scans tool calls and Claude's replies for personal data and secrets, and keeps a record of every check as evidence. Monitor mode: nothing is blocked or delayed. Also adds two Governor tools (check a message, scan text) that sign in with your Governor account.",
-  "author": { "name": "NakodaX" },
+  "version": "0.4.0",
+  "description": "Keeps Claude Code work within your organization's rules. Governor checks each prompt against the regulations and policies your organization sets, scans tool calls and Claude's replies for personal data and secrets, and keeps a record of every check as evidence. Monitor mode: nothing is blocked or delayed. The first session opens the Governor sign-in to choose the app. Also adds two Governor tools (check a message, scan text) that sign in with your Governor account.",
+  "author": {
+    "name": "NakodaX"
+  },
   "privacyPolicyUrl": "https://governorai.studio/privacy",
-  "license": "MIT",
-  "userConfig": {
-    "api_key": {
-      "type": "string",
-      "title": "Governor API key",
-      "description": "The API key of the Governor app that records these prompts",
-      "sensitive": true,
-      "required": true
-    },
-    "base_url": {
-      "type": "string",
-      "title": "Governor address",
-      "description": "Leave as is for the hosted Governor. Must be https://, or http://localhost for a local one",
-      "default": "https://api.governorai.studio"
-    }
-  }
+  "license": "MIT"
 }
