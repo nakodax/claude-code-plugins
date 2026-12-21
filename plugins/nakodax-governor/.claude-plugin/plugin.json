@@ -1,7 +1,7 @@
 {
   "name": "nakodax-governor",
-  "displayName": "Governor",
-  "version": "0.4.1",
+  "displayName": "NakodaX Governor",
+  "version": "0.5.0",
   "description": "Checks Claude Code prompts against your organization's rules, scans tool calls and replies for personal data and secrets, and keeps a record as evidence. Never blocks or delays your work.",
   "author": {
     "name": "GovernorAI.studio",

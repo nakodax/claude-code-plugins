@@ -1,5 +1,4 @@
 // src/core.ts
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -317,7 +316,7 @@ var EvaluateAPI = class {
     return session;
   }
   /** POST a JSON body (or a form), or GET, and return the parsed answer; 4xx/5xx and network failures become the SDK's errors. */
-  async send(path5, body, timeoutMs, method = "POST") {
+  async send(path3, body, timeoutMs, method = "POST") {
     const isForm = typeof FormData !== "undefined" && body instanceof FormData;
     const headers = { "X-API-Key": this.cfg.apiKey };
     if (!isForm && method === "POST")
@@ -326,7 +325,7 @@ var EvaluateAPI = class {
     const timer = setTimeout(() => ctl.abort(), timeoutMs ?? this.cfg.timeoutMs);
     let res;
     try {
-      res = await this.cfg.fetch(this.cfg.baseUrl + path5, {
+      res = await this.cfg.fetch(this.cfg.baseUrl + path3, {
         method,
         headers,
         body: method === "GET" ? void 0 : isForm ? body : JSON.stringify(body),
@@ -412,10 +411,7 @@ var GovernorClient = class {
 };
 
 // src/core.ts
-var CALL_TIMEOUT_MS = 6e4;
 var LOG_MAX_BYTES = 1e6;
-var LOCK_STALE_MS = 10 * 6e4;
-var SAFE_SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/;
 var BASE_URL = "https://api.governorai.studio";
 var CREDENTIALS_FILE = "credentials.json";
 function settings(dir) {
@@ -455,65 +451,11 @@ function log(dir, line) {
   } catch {
   }
 }
-function normalise(text) {
-  return (Array.isArray(text) ? text.join("\n") : text).trim();
-}
-function textHash(text) {
-  return createHash("sha256").update(text).digest("hex");
-}
 function errorClass(e) {
   if (!(e instanceof Error)) return typeof e;
   const { statusCode, status, code } = e;
   const detail = [statusCode ?? status, code].filter((d) => typeof d === "number" || typeof d === "string");
   return [e.name, ...detail].join(" ");
-}
-function retryable(e) {
-  const status = e.statusCode;
-  return typeof status !== "number" || status >= 500 || [401, 403, 429].includes(status);
-}
-var PROMPT_CONTEXT = { to: "vendor", via: "chat" };
-async function record(client, dir, msg, timeoutMs = CALL_TIMEOUT_MS) {
-  const text = normalise(msg.text);
-  if (!text) return { ok: false, error: "empty", retry: false };
-  const ids = `session=${msg.sessionId} message=${msg.messageId ?? "-"}`;
-  const firstInSession = !hasLedger(dir, msg.sessionId);
-  let response;
-  try {
-    response = await client.evaluate.query(text, {
-      context: { source: msg.source, session_id: msg.sessionId, message_id: msg.messageId },
-      contextFacts: { ...PROMPT_CONTEXT },
-      requestId: msg.messageId?.slice(0, 50),
-      timeoutMs
-    });
-  } catch (e) {
-    log(dir, `${ids} send failed: ${errorClass(e)}`);
-    return { ok: false, error: errorClass(e), retry: retryable(e) };
-  }
-  if (typeof response?.audit_id !== "string") {
-    log(dir, `${ids} send failed: BadResponse`);
-    return { ok: false, error: "BadResponse", retry: true };
-  }
-  if (response.mode === "action" && firstInSession) {
-    log(dir, `${ids} app is in action mode; the connector never blocks, so audit BLOCKs did not stop the prompt`);
-  }
-  return { ok: true, auditId: response.audit_id, hash: textHash(text) };
-}
-function ledgerFile(dir, sessionId) {
-  if (!SAFE_SESSION_ID.test(sessionId)) throw new Error("unsafe session id");
-  const sent = path.join(dir, "sent");
-  fs.mkdirSync(sent, { recursive: true, mode: 448 });
-  return path.join(sent, `${sessionId}.jsonl`);
-}
-function hasLedger(dir, sessionId) {
-  try {
-    return fs.existsSync(ledgerFile(dir, sessionId));
-  } catch {
-    return false;
-  }
-}
-function appendSent(dir, sessionId, hash, rejected = false) {
-  const entry = rejected ? { h: hash, rejected: true } : { h: hash };
-  fs.appendFileSync(ledgerFile(dir, sessionId), JSON.stringify(entry) + "\n", { mode: 384 });
 }
 function pruneLedgers(dir, maxAgeMs) {
   const sent = path.join(dir, "sent");
@@ -523,55 +465,6 @@ function pruneLedgers(dir, maxAgeMs) {
     if (name.endsWith(".jsonl") && Date.now() - fs.statSync(file).mtimeMs > maxAgeMs) fs.rmSync(file, { force: true });
   }
 }
-function sentCounts(dir, sessionId) {
-  const file = ledgerFile(dir, sessionId);
-  const counts = /* @__PURE__ */ new Map();
-  if (!fs.existsSync(file)) return counts;
-  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-    if (!line) continue;
-    let h;
-    try {
-      h = JSON.parse(line).h;
-    } catch {
-      continue;
-    }
-    if (typeof h === "string") counts.set(h, (counts.get(h) ?? 0) + 1);
-  }
-  return counts;
-}
-function surplus(prompts, sent) {
-  const seen = /* @__PURE__ */ new Map();
-  return prompts.filter((p) => {
-    const h = textHash(normalise(p.text));
-    const n = seen.get(h) ?? 0;
-    seen.set(h, n + 1);
-    return n >= (sent.get(h) ?? 0);
-  });
-}
-function acquireLock(dir) {
-  const file = path.join(dir, "backfill.lock");
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      fs.closeSync(fs.openSync(file, "wx", 384));
-      return true;
-    } catch (e) {
-      if (e.code !== "EEXIST") throw e;
-      let mtimeMs;
-      try {
-        mtimeMs = fs.statSync(file).mtimeMs;
-      } catch (statError) {
-        if (statError.code === "ENOENT") continue;
-        throw statError;
-      }
-      if (Date.now() - mtimeMs < LOCK_STALE_MS) return false;
-      fs.rmSync(file, { force: true });
-    }
-  }
-  return false;
-}
-function releaseLock(dir) {
-  fs.rmSync(path.join(dir, "backfill.lock"), { force: true });
-}
 function readJson(dir, name) {
   const file = path.join(dir, name);
   if (!fs.existsSync(file)) return void 0;
@@ -580,17 +473,6 @@ function readJson(dir, name) {
   } catch (e) {
     log(dir, `${name} unreadable (${errorClass(e)}); starting it again`);
     return void 0;
-  }
-}
-function writeJson(dir, name, value) {
-  const file = path.join(dir, name);
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value), { mode: 384 });
-  try {
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
   }
 }
 async function runHook(source, name, main2) {
@@ -609,13 +491,9 @@ async function runHook(source, name, main2) {
   }
 }
 
-// src/backfill.ts
-import fs3 from "node:fs";
-import path4 from "node:path";
-
 // src/connect.ts
 import { spawn } from "node:child_process";
-import { createHash as createHash2, randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs2 from "node:fs";
 import http from "node:http";
 import path2 from "node:path";
@@ -678,7 +556,7 @@ async function connect(env, deps = {}) {
   const dir = stateDir(env, "claude-code");
   const state = b64url(randomBytes(16));
   const verifier = b64url(randomBytes(48));
-  const challenge = b64url(createHash2("sha256").update(verifier).digest());
+  const challenge = b64url(createHash("sha256").update(verifier).digest());
   const server = await listen(state, deps.timeoutMs ?? SIGN_IN_TIMEOUT_MS);
   const redirectUri = `http://127.0.0.1:${server.port}/callback`;
   try {
@@ -752,163 +630,18 @@ async function signInOnce(env, dir, deps = {}) {
 }
 
 // src/transcript.ts
-import os2 from "node:os";
-import path3 from "node:path";
 var SOURCE = "claude-code";
-function projectsRoot(env) {
-  return path3.join(env.CLAUDE_CONFIG_DIR || path3.join(os2.homedir(), ".claude"), "projects");
-}
-function isProjectFolder(root, folder) {
-  return typeof folder === "string" && path3.isAbsolute(folder) && path3.dirname(path3.resolve(folder)) === path3.resolve(root);
-}
-function readProjects(dir) {
-  const value = readJson(dir, "projects.json");
-  if (Array.isArray(value)) log(dir, "projects.json has the old list form; starting it again");
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).filter(([, t]) => typeof t === "number"));
-}
-var WRAPPERS = [
-  "<command-name>",
-  "<command-message>",
-  "<local-command-stdout>",
-  "<local-command-caveat>",
-  "<system-reminder>",
-  "<task-notification>",
-  "[Request interrupted by user"
-];
-var NOT_TYPED_KINDS = /* @__PURE__ */ new Set(["task-notification", "host_synthetic", "scheduled", "peer", "sdk"]);
-function isWrapper(text) {
-  const t = text.trimStart();
-  return WRAPPERS.some((w) => t.startsWith(w));
-}
-function typedPrompts(fileText) {
-  const prompts = [];
-  let skipped = 0;
-  for (const raw of fileText.split("\n")) {
-    if (!raw.includes('"user"')) continue;
-    let line;
-    try {
-      line = JSON.parse(raw);
-    } catch {
-      skipped++;
-      continue;
-    }
-    if (!line || typeof line !== "object" || line.type !== "user") continue;
-    if (line.isMeta || line.isSidechain || line.isCompactSummary) continue;
-    const kind = line.origin && typeof line.origin === "object" ? line.origin.kind : void 0;
-    if (kind !== void 0 && kind !== "human") {
-      if (typeof kind !== "string" || !NOT_TYPED_KINDS.has(kind)) skipped++;
-      continue;
-    }
-    const content = line.message?.content;
-    let parts;
-    if (typeof content === "string") {
-      parts = [content];
-    } else if (Array.isArray(content)) {
-      const blocks = content;
-      if (blocks.some((b) => b?.type === "tool_result")) continue;
-      parts = blocks.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text);
-    } else {
-      skipped++;
-      continue;
-    }
-    const kept = parts.filter((p) => !isWrapper(p));
-    const text = normalise(kept);
-    if (!text) continue;
-    const time = typeof line.timestamp === "string" ? Date.parse(line.timestamp) : NaN;
-    if (typeof line.uuid !== "string" || Number.isNaN(time)) {
-      skipped++;
-      continue;
-    }
-    prompts.push({ uuid: line.uuid, messageId: typeof line.promptId === "string" ? line.promptId : line.uuid, text, time });
-  }
-  return { prompts, skipped };
-}
 
-// src/backfill.ts
+// src/session-start.ts
 var RETENTION_MS = 30 * 24 * 60 * 6e4;
-var RECENT_MS = 5 * 6e4;
-var BUDGET_MS = 5 * 6e4;
-var FIRST_SEEN_MARGIN_MS = 6e4;
 var KEY_CHECK_TIMEOUT_MS = 1e4;
-async function main(stdinText, env, fetchImpl, signIn = signInOnce) {
+async function main(_stdinText, env, fetchImpl, signIn = signInOnce) {
   const dir = stateDir(env, SOURCE);
-  let currentSession;
-  try {
-    currentSession = JSON.parse(stdinText).session_id;
-  } catch {
-    log(dir, "backfill: input is not JSON");
-    return;
-  }
   await makeClient(dir, fetchImpl)?.evaluate.checkContext({ timeoutMs: KEY_CHECK_TIMEOUT_MS }).catch(() => void 0);
   if (!settings(dir).apiKey) await signIn(env, dir);
-  if (!settings(dir).apiKey) {
-    log(dir, "backfill: no api key configured");
-    return;
-  }
-  const client = makeClient(dir, fetchImpl);
-  if (!client || !acquireLock(dir)) return;
-  try {
-    await backfill(client, dir, env, currentSession);
-    pruneLedgers(dir, RETENTION_MS);
-  } finally {
-    releaseLock(dir);
-  }
-}
-async function backfill(client, dir, env, currentSession) {
-  const started = Date.now();
-  const root = projectsRoot(env);
-  const projects = Object.entries(readProjects(dir)).filter(([folder]) => isProjectFolder(root, folder));
-  const { connectedAt } = settings(dir);
-  const previous = readJson(dir, "scanned.json");
-  const scanned = Object.fromEntries(Object.entries(
-    previous && typeof previous === "object" && !Array.isArray(previous) ? previous : {}
-  ).filter(([, m]) => typeof m === "number" && started - m < RETENTION_MS));
-  for (const [folder, firstSeen] of projects) {
-    for (const file of transcripts(dir, folder)) {
-      if (Date.now() - started >= BUDGET_MS) break;
-      const sessionId = path4.basename(file, ".jsonl");
-      let outcome;
-      let mtime = 0;
-      try {
-        mtime = fs3.statSync(file).mtimeMs;
-        if (started - mtime >= RETENTION_MS || (scanned[file] ?? -1) >= mtime) continue;
-        if (sessionId === currentSession || started - mtime < RECENT_MS) continue;
-        outcome = await sendFile(client, dir, file, sessionId, Math.max(firstSeen - FIRST_SEEN_MARGIN_MS, connectedAt), started);
-      } catch (e) {
-        log(dir, `session=${sessionId} backfill file failed: ${errorClass(e)}`);
-        outcome = "skip";
-      }
-      if (outcome === "stop") return writeJson(dir, "scanned.json", scanned);
-      if (outcome === "done") {
-        scanned[file] = mtime;
-        writeJson(dir, "scanned.json", scanned);
-      }
-    }
-  }
-  writeJson(dir, "scanned.json", scanned);
-}
-function transcripts(dir, folder) {
-  try {
-    return fs3.readdirSync(folder).filter((n) => n.endsWith(".jsonl")).map((n) => path4.join(folder, n));
-  } catch (e) {
-    log(dir, `backfill: project folder unreadable (${errorClass(e)})`);
-    return [];
-  }
-}
-async function sendFile(client, dir, file, sessionId, since, started) {
-  const sent = sentCounts(dir, sessionId);
-  const { prompts, skipped } = typedPrompts(fs3.readFileSync(file, "utf8"));
-  if (skipped) log(dir, `session=${sessionId} backfill skipped ${skipped} transcript lines of unknown shape`);
-  for (const prompt of surplus(prompts.filter((p) => p.time >= since), sent)) {
-    if (Date.now() - started >= BUDGET_MS) return "stop";
-    const result = await record(client, dir, { text: prompt.text, source: SOURCE, sessionId, messageId: prompt.messageId });
-    if (result.ok) appendSent(dir, sessionId, result.hash);
-    else if (result.retry) return "stop";
-    else appendSent(dir, sessionId, textHash(prompt.text), true);
-  }
-  return "done";
+  if (!settings(dir).apiKey) log(dir, "session start: no api key configured");
+  pruneLedgers(dir, RETENTION_MS);
 }
 
-// src/run-backfill.ts
-void runHook(SOURCE, "backfill", main);
+// src/run-session-start.ts
+void runHook(SOURCE, "session-start", main);

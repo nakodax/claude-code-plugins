@@ -1,6 +1,6 @@
 # NakodaX plugins for Claude Code
 
-## Governor
+## NakodaX Governor
 
 Records each prompt typed in Claude Code in Governor's audit logs, and scans each tool call's input and result, and Claude's reply, for personal data and secrets. Monitor mode: it never blocks or delays anything. Prompts, tool data (file contents, command output, database results) and replies are sent to the Governor app chosen at sign-in, so let the developers using it know.
 
@@ -19,7 +19,7 @@ Then start a Claude Code session. The first time, the browser opens the Governor
 
 ### Update from an earlier version
 
-Run `/plugin marketplace update nakodax`, then restart Claude Code. Since 0.4.0 an API key entered earlier is no longer used: sign in once when the browser opens.
+Run `/plugin marketplace update nakodax`, then restart Claude Code. Since 0.4.0 an API key entered earlier is no longer used: sign in once when the browser opens. Since 0.5.0 the plugin reads no Claude Code transcripts, so a prompt missed while Governor was unreachable is not sent later.
 
 ### Install for a whole team
 

@@ -413,7 +413,6 @@ var GovernorClient = class {
 // src/core.ts
 var CALL_TIMEOUT_MS = 6e4;
 var LOG_MAX_BYTES = 1e6;
-var LOCK_STALE_MS = 10 * 6e4;
 var SAFE_SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/;
 var BASE_URL = "https://api.governorai.studio";
 var CREDENTIALS_FILE = "credentials.json";

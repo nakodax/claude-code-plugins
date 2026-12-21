@@ -317,7 +317,7 @@ var EvaluateAPI = class {
     return session;
   }
   /** POST a JSON body (or a form), or GET, and return the parsed answer; 4xx/5xx and network failures become the SDK's errors. */
-  async send(path4, body, timeoutMs, method = "POST") {
+  async send(path2, body, timeoutMs, method = "POST") {
     const isForm = typeof FormData !== "undefined" && body instanceof FormData;
     const headers = { "X-API-Key": this.cfg.apiKey };
     if (!isForm && method === "POST")
@@ -326,7 +326,7 @@ var EvaluateAPI = class {
     const timer = setTimeout(() => ctl.abort(), timeoutMs ?? this.cfg.timeoutMs);
     let res;
     try {
-      res = await this.cfg.fetch(this.cfg.baseUrl + path4, {
+      res = await this.cfg.fetch(this.cfg.baseUrl + path2, {
         method,
         headers,
         body: method === "GET" ? void 0 : isForm ? body : JSON.stringify(body),
@@ -414,7 +414,6 @@ var GovernorClient = class {
 // src/core.ts
 var CALL_TIMEOUT_MS = 6e4;
 var LOG_MAX_BYTES = 1e6;
-var LOCK_STALE_MS = 10 * 6e4;
 var SAFE_SESSION_ID = /^[A-Za-z0-9_-]{1,100}$/;
 var BASE_URL = "https://api.governorai.studio";
 var CREDENTIALS_FILE = "credentials.json";
@@ -511,9 +510,8 @@ function hasLedger(dir, sessionId) {
     return false;
   }
 }
-function appendSent(dir, sessionId, hash, rejected = false) {
-  const entry = rejected ? { h: hash, rejected: true } : { h: hash };
-  fs.appendFileSync(ledgerFile(dir, sessionId), JSON.stringify(entry) + "\n", { mode: 384 });
+function appendSent(dir, sessionId, hash) {
+  fs.appendFileSync(ledgerFile(dir, sessionId), JSON.stringify({ h: hash }) + "\n", { mode: 384 });
 }
 function readJson(dir, name) {
   const file = path.join(dir, name);
@@ -523,17 +521,6 @@ function readJson(dir, name) {
   } catch (e) {
     log(dir, `${name} unreadable (${errorClass(e)}); starting it again`);
     return void 0;
-  }
-}
-function writeJson(dir, name, value) {
-  const file = path.join(dir, name);
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value), { mode: 384 });
-  try {
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
   }
 }
 async function runHook(source, name, main2) {
@@ -552,25 +539,8 @@ async function runHook(source, name, main2) {
   }
 }
 
-// src/prompt-hook.ts
-import path3 from "node:path";
-
 // src/transcript.ts
-import os2 from "node:os";
-import path2 from "node:path";
 var SOURCE = "claude-code";
-function projectsRoot(env) {
-  return path2.join(env.CLAUDE_CONFIG_DIR || path2.join(os2.homedir(), ".claude"), "projects");
-}
-function isProjectFolder(root, folder) {
-  return typeof folder === "string" && path2.isAbsolute(folder) && path2.dirname(path2.resolve(folder)) === path2.resolve(root);
-}
-function readProjects(dir) {
-  const value = readJson(dir, "projects.json");
-  if (Array.isArray(value)) log(dir, "projects.json has the old list form; starting it again");
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).filter(([, t]) => typeof t === "number"));
-}
 var WRAPPERS = [
   "<command-name>",
   "<command-message>",
@@ -596,14 +566,7 @@ async function main(stdinText, env, fetchImpl) {
     log(dir, "prompt hook: input is not JSON");
     return;
   }
-  const { session_id: sessionId, prompt_id: promptId, prompt, transcript_path: transcriptPath } = input;
-  if (typeof transcriptPath === "string") {
-    try {
-      rememberProject(dir, env, transcriptPath);
-    } catch (e) {
-      log(dir, `prompt hook: project folder not remembered (${errorClass(e)})`);
-    }
-  }
+  const { session_id: sessionId, prompt_id: promptId, prompt } = input;
   const client = makeClient(dir, fetchImpl);
   if (!client) return;
   if (typeof sessionId !== "string" || typeof prompt !== "string") {
@@ -618,15 +581,6 @@ async function main(stdinText, env, fetchImpl) {
     messageId: typeof promptId === "string" ? promptId : void 0
   });
   if (result.ok) appendSent(dir, sessionId, result.hash);
-}
-function rememberProject(dir, env, transcriptPath) {
-  const folder = path3.dirname(transcriptPath);
-  if (!isProjectFolder(projectsRoot(env), folder)) {
-    log(dir, "prompt hook: transcript_path is outside the projects folder; not remembered");
-    return;
-  }
-  const known = readProjects(dir);
-  if (known[folder] === void 0) writeJson(dir, "projects.json", { ...known, [folder]: Date.now() });
 }
 
 // src/run-prompt-hook.ts
